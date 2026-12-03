@@ -1,6 +1,6 @@
 /* Service worker da app Macros: guarda o "esqueleto" (HTML, ícones) para abrir offline.
    Os dados do utilizador ficam no localStorage e não passam por aqui. */
-const CACHE = "macros-shell-v1";
+const CACHE = "macros-shell-v2";
 const SHELL = ["./", "./index.html", "./manifest.webmanifest", "./assets/icon-192.png", "./assets/icon-512.png"];
 
 self.addEventListener("install", e => {

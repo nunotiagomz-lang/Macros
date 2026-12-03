@@ -893,13 +893,13 @@ VIEWS.settings = () => {
     <div class="card">
       ${tg ? tilesHtml(tg, null) : ""}
       <div class="row" style="margin-top:10px"><button class="btn sm" style="flex:1" data-a="edittargets">Alterar</button>${S.targets?`<button class="btn sm" style="flex:1" data-a="autotargets">Calcular automático</button>`:""}</div>
-      <div class="muted small" style="margin-top:8px">${S.targets?"Valores definidos por ti.":"Estimativa automática (manutenção, atividade moderada, 2 g/kg de proteína)."}</div>
+      <div class="muted small" style="margin-top:8px">${S.targets?(S.targets.pct?`Definido por ti: P ${S.targets.pct.p}% · C ${S.targets.pct.c}% · G ${S.targets.pct.f}%`:"Valores definidos por ti."):"Estimativa automática (manutenção, atividade moderada, 2 g/kg de proteína)."}</div>
     </div>
     <h2>Os teus dados</h2>
     <div class="card small muted" style="margin-bottom:10px">Os registos ficam guardados neste telemóvel. Faz uma cópia de segurança de vez em quando — se apagares a app ou mudares de telemóvel, importas o ficheiro e recuperas tudo.${S.lastBackup?`<br><br>Última cópia: ${dateShort(iso(new Date(S.lastBackup)))}.`:""}</div>
     <div class="row"><button class="btn" data-a="export">Exportar cópia</button><label class="btn" style="position:relative">Importar<input type="file" id="imp" accept=".json,application/json" style="position:absolute;inset:0;opacity:0"></label></div>
     <button class="btn ghost danger" style="margin-top:22px" data-a="wipe">Apagar todos os dados</button>
-    <div class="muted small" style="text-align:center;margin-top:10px">Macros · v1</div>`;
+    <div class="muted small" style="text-align:center;margin-top:10px">Macros · v1.1</div>`;
 };
 AFTER.settings = () => {
   document.getElementById("tt").addEventListener("change", e => { S.profile.trainTime = e.target.value || null; save(); render(); });
@@ -950,16 +950,51 @@ ACT.saveprofile = () => {
 /* objetivos */
 ACT.edittargets = () => {
   const tg = targets() || {kcal:2500,p:150,c:300,f:70};
-  const sh = sheet(`<h3>Objetivo diário</h3><div style="height:10px"></div>
-    <div class="grid2">
-      <label class="field"><span>Calorias (kcal)</span><input class="inp num" id="t-k" inputmode="numeric" value="${tg.kcal}"></label>
-      <label class="field"><span>Proteína (g)</span><input class="inp num" id="t-p" inputmode="numeric" value="${tg.p}"></label>
-      <label class="field"><span>Hidratos (g)</span><input class="inp num" id="t-c" inputmode="numeric" value="${tg.c}"></label>
-      <label class="field"><span>Gordura (g)</span><input class="inp num" id="t-f" inputmode="numeric" value="${tg.f}"></label>
-    </div><button class="btn pri" id="t-ok">Guardar</button>`);
+  // percentagens: as que guardaste, ou calculadas a partir das gramas atuais
+  let pc = tg.pct ? {...tg.pct} : (() => {
+    const sum = tg.p*4 + tg.c*4 + tg.f*9 || 1;
+    const p = Math.round(tg.p*4/sum*100), f = Math.round(tg.f*9/sum*100);
+    return {p, c:100-p-f, f};
+  })();
+  let kcal = tg.kcal;
+  const PRESETS = [["Equilibrado",30,40,30],["Alta proteína",35,40,25],["Volume",25,50,25],["Low carb",40,20,40]];
+  const W = S.profile && S.profile.weight;
+  const row = (k,l,col) => `<div class="row" style="margin:8px 0">
+      <span style="width:84px"><i class="dot" style="background:${col}"></i>${l}</span>
+      <div class="step"><button class="pm" data-d="${k}" data-v="-1">−</button>
+        <input class="inp num" id="t-${k}" inputmode="numeric" style="width:64px;text-align:center;font-weight:750;padding:0 4px">
+        <button class="pm" data-d="${k}" data-v="1">+</button></div>
+      <span class="num" style="margin-left:auto;text-align:right"><b id="g-${k}"></b><span class="muted small" id="x-${k}" style="display:block"></span></span></div>`;
+  const sh = sheet(`<h3>Objetivo diário</h3>
+    <div class="muted small" style="margin-bottom:12px">Define as calorias e a % de cada macro — as gramas são calculadas sozinhas.</div>
+    <label class="field"><span>Calorias por dia (kcal)</span><input class="inp num" id="t-k" inputmode="numeric" value="${kcal}" style="font-size:24px;font-weight:750;text-align:center;min-height:58px"></label>
+    <div class="chips" style="margin-bottom:6px">${PRESETS.map(([n,a,b,c])=>`<button class="chip small" style="flex:1 0 40%;font-size:13px" data-pr="${a},${b},${c}">${n} <span class="muted">${a}/${b}/${c}</span></button>`).join("")}</div>
+    ${row("p","Proteína","var(--p)")}${row("c","Hidratos","var(--c)")}${row("f","Gordura","var(--f)")}
+    <div class="bar" style="height:10px;display:flex;margin:12px 0 6px" id="t-bar"></div>
+    <div class="small num" id="t-sum" style="text-align:center;margin-bottom:12px"></div>
+    <button class="btn pri" id="t-ok">Guardar objetivo</button>`);
+  const upd = (fromInput) => {
+    const g = {p:kcal*pc.p/100/4, c:kcal*pc.c/100/4, f:kcal*pc.f/100/9};
+    for(const k of ["p","c","f"]){
+      if(fromInput !== k) sh.querySelector("#t-"+k).value = pc[k];
+      sh.querySelector("#g-"+k).textContent = fmt(g[k]) + " g";
+      sh.querySelector("#x-"+k).textContent = W ? `${fmt(g[k]/W,1)} g/kg` : `${fmt(kcal*pc[k]/100)} kcal`;
+    }
+    const tot = pc.p + pc.c + pc.f, ok = tot === 100;
+    sh.querySelector("#t-bar").innerHTML = `<i style="width:${pc.p}%;background:var(--p);border-radius:0"></i><i style="width:${pc.c}%;background:var(--c);border-radius:0"></i><i style="width:${pc.f}%;background:var(--f);border-radius:0"></i>`;
+    sh.querySelector("#t-sum").innerHTML = ok ? `<span class="muted">Total</span> <b>100%</b> ✓` : `<b style="color:#ff7b74">Total ${tot}% — ${tot>100?"tira":"faltam"} ${Math.abs(100-tot)}%</b>`;
+    const b = sh.querySelector("#t-ok"); b.disabled = !ok || !(kcal>0); b.style.opacity = b.disabled ? .4 : 1;
+    sh.querySelectorAll("[data-pr]").forEach(x => x.classList.toggle("on", x.dataset.pr === `${pc.p},${pc.c},${pc.f}`));
+  };
+  sh.querySelector("#t-k").oninput = e => { kcal = Math.round(parseNum(e.target.value)); upd("k"); };
+  for(const k of ["p","c","f"]) sh.querySelector("#t-"+k).oninput = e => { pc[k] = Math.max(0, Math.min(100, Math.round(parseNum(e.target.value)))); upd(k); };
+  sh.querySelectorAll("[data-d]").forEach(b => b.onclick = () => { const k = b.dataset.d; pc[k] = Math.max(0, Math.min(100, pc[k] + (+b.dataset.v))); upd(); });
+  sh.querySelectorAll("[data-pr]").forEach(b => b.onclick = () => { const [p,c,f] = b.dataset.pr.split(",").map(Number); pc = {p,c,f}; upd(); });
+  upd();
   sh.querySelector("#t-ok").onclick = () => {
-    const v = id => Math.round(parseNum(sh.querySelector(id).value));
-    S.targets = {kcal:v("#t-k"), p:v("#t-p"), c:v("#t-c"), f:v("#t-f")}; save(); closeSh(); render();
+    if(pc.p + pc.c + pc.f !== 100 || !(kcal > 0)) return;
+    S.targets = {kcal, p:Math.round(kcal*pc.p/400), c:Math.round(kcal*pc.c/400), f:Math.round(kcal*pc.f/900), pct:{...pc}};
+    save(); closeSh(); toast("Objetivo guardado ✓"); render();
   };
 };
 ACT.autotargets = () => { S.targets = null; save(); render(); };
